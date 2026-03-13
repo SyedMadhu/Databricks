@@ -1,0 +1,169 @@
+import mlflow 			# experiment tracking parameters,metric,models,artifacts
+import mlflow.sklearn 			# log sklearn models directly into MLflow.
+import pandas as pd
+from sklearn.model_selection import train_test_split 		#split dataset into training(Train the model) 								and testing sets(Evaluate model performance)
+
+from sklearn.ensemble import RandomForestClassifier 	# classification algorithm based on multiple decision 
+							treeS for prob like  Employee Attrition Prediction
+
+from sklearn.metrics import accuracy_score 		# accuracy evaluation metric.
+
+							# Accuracy = Correct Predictions / Total Predictions
+
+
+# 1 Load Dataset
+
+data = pd.read_csv("/Volumes/demows/customerdemo_sch/demo_dbfs/employee_attrition.csv")
+
+X = data.drop("Attrition", axis=1) 	# creates feature variables (independent variables).removes the target 												column.
+y = data["Attrition"] 			# selects the target variable. what we want to predict.
+
+
+# 2 Train Test Split
+
+X_train, X_test, y_train, y_test = train_test_split(
+    X, y, test_size=0.2, random_state=42
+)
+
+splits the dataset into training and testing datasets.
+
+| Variable | Purpose           |
+| -------- | ----------------- |
+| X_train  | training features |
+| X_test   | testing features  |
+| y_train  | training labels   |
+| y_test   | testing labels    |
+
+train_test_split( X, y, test_size=0.2, random_state=42)
+
+X Feature dataset. y Target dataset. test_size=0.2 20% of data used for testing.
+
+Example:
+
+Total rows	Train	Test
+1000		800	200
+
+random_state=42 Ensures reproducibility.
+
+Without it: Every run gives different split. With it: Same split every time.
+
+
+# 3 Set MLflow Experiment
+
+mlflow.set_experiment("/Users/syedameersyed084@gmail.com/Employee_Attrition_Model")
+
+Creates or selects an MLflow experiment.
+
+Experiment stores all model training runs.
+
+Inside experiment you will see:
+
+Run	Accuracy	Parameters
+
+
+# 4 Start MLflow Run
+
+with mlflow.start_run(): # Starts a new MLflow run.  Each run logs: parameters/metrics/models/artifacts
+Each run = one model training.
+Run 1   
+Run 2
+Run 3 
+
+    # Train Model
+    model = RandomForestClassifier(n_estimators=100)  # Creates a Random Forest model. n_estimators = number 							of decision trees
+
+    Random Forest works by:  
+
+    Creating multiple decision trees --> Each tree makes a prediction-->Final prediction = majority vote
+
+
+    model.fit(X_train, y_train)  # Trains the model.
+
+     Inputs: 
+
+
+	| Input   |   Provides input as 
+	| ------- | ----------------- |
+	| X_train | employee features |
+	| y_train | attrition labels  |
+
+	Model learns patterns like:  Low salary + low satisfaction → attrition
+
+    
+    # 5 Predictions
+  
+    predictions = model.predict(X_test) # Uses the trained model to predict attrition for test data.
+
+    Example output:   [0,1,0,0,1,0]   0 -->  Stays 1 --> leave 
+
+  
+
+    
+    # 6 Model Evaluation
+  
+    accuracy = accuracy_score(y_test, predictions)  # Actual values (y_test) ,Predicted values (predictions)
+
+
+      Example:
+
+	| Actual | Predicted |
+	| ------ | --------- |
+	| 1      | 1         |
+	| 0      | 0         |
+	| 1      | 0         |
+
+        Accuracy: 2/3 = 0.66
+
+   
+    # 7 Log Parameters
+  
+    mlflow.log_param("model_type", "RandomForest")  # Logs model type into MLflow. Stored in experiment.
+    mlflow.log_param("n_estimators", 100)           # Logs number of trees. MLflow stores it for experiment 							comparison.
+
+    example:
+
+	| Run  | Trees | Accuracy |
+	| ---- | ----- | -------- |
+	| Run1 | 100   | 0.87     |
+	| Run2 | 200   | 0.90     |
+
+
+   
+    # 8 Log Metrics
+   
+    mlflow.log_metric("accuracy", accuracy) # Logs model performance.
+
+
+    # 9 Log Model
+
+    mlflow.sklearn.log_model(model, "employee_attrition_model")  # Stores the trained model in MLflow.
+
+    Artifacts created:
+
+    employee_attrition_model
+      │
+      ├── MLmodel
+      ├── conda.yaml
+      ├── requirements.txt
+      └── model.pkl
+
+		This allows: Model deployment / Model versioning / API serving
+
+    print("Model Accuracy:", accuracy)
+
+# -----------------------------
+# 10 Predict New Employee
+# -----------------------------   # Creates a new dataset for prediction. 
+new_employee = pd.DataFrame({
+    "Age":[35],
+    "MonthlyIncome":[6000],
+    "YearsAtCompany":[3],
+    "JobSatisfaction":[2]
+})
+
+prediction = model.predict(new_employee)   # Predicts attrition for the new employee.
+
+if prediction[0] == 1:
+    print("Employee likely to leave")
+else:
+    print("Employee likely to stay")

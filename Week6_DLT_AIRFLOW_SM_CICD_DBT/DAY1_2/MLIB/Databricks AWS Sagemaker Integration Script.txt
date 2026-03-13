@@ -1,0 +1,164 @@
+
+# 1 Import Libraries
+
+
+import mlflow
+import mlflow.sklearn
+import pandas as pd
+import boto3
+import tarfile
+import joblib
+import os
+
+from sklearn.model_selection import train_test_split
+from sklearn.ensemble import RandomForestClassifier
+from sklearn.metrics import accuracy_score
+
+
+# 2 Load Dataset from Databricks Volume
+
+
+data = pd.read_csv("/Volumes/demows/customerdemo_sch/demo_dbfs/employee_attrition.csv")
+
+X = data.drop("Attrition", axis=1)
+y = data["Attrition"]
+
+X_train, X_test, y_train, y_test = train_test_split(X, y, test_size=0.2, random_state=42)
+
+# 3 MLflow Experiment
+
+
+mlflow.set_experiment("/Users/demo/Employee_Attrition_Model")
+
+with mlflow.start_run():
+
+
+# 4 Train Model
+
+
+    model = RandomForestClassifier(n_estimators=100)
+    model.fit(X_train, y_train)
+
+    predictions = model.predict(X_test)
+
+    accuracy = accuracy_score(y_test, predictions)
+
+    
+# 5 Log MLflow Parameters
+
+
+    mlflow.log_param("model_type", "RandomForest")
+    mlflow.log_param("n_estimators", 100)
+
+
+# 6 Log Metrics
+
+
+    mlflow.log_metric("accuracy", accuracy)
+
+
+# 7 Log Model
+
+
+    mlflow.sklearn.log_model(model, "employee_attrition_model")
+
+    print("Model Accuracy:", accuracy)
+
+
+# 8 Save Model Locally
+
+
+joblib.dump(model, "model.joblib")
+
+
+# 9 Create Model Artifact for SageMaker  # Amazon SageMaker requires models to be uploaded as a compressed 					   artifact (.tar.gz).So we package the trained model:
+                                           as SageMaker containers expect model files in a tar archive.
+
+with tarfile.open("model.tar.gz", "w:gz") as tar:
+    tar.add("model.joblib")
+
+
+# 10 Upload Model to S3   upload the packaged model to cloud storage in Amazon S3.
+
+
+s3 = boto3.client("s3")
+
+bucket_name = "my-ml-model-bucket"
+s3.upload_file("model.tar.gz", bucket_name, "attrition/model.tar.gz")  
+
+print("Model uploaded to S3")
+
+
+# 11 Create SageMaker Model  
+
+register the model with Amazon SageMaker. which tells SageMaker:  Which container to use/Where the model is stored/Which IAM role to use/
+				
+
+
+sm = boto3.client("sagemaker")
+
+role = "arn:aws:iam::123456789012:role/SageMakerExecutionRole"
+
+response = sm.create_model(
+    ModelName="employee-attrition-model",
+    PrimaryContainer={
+        "Image": "683313688378.dkr.ecr.us-east-1.amazonaws.com/sagemaker-scikit-learn:1.0-1-cpu-py3",
+        "ModelDataUrl": f"s3://{bucket_name}/attrition/model.tar.gz",
+    },
+    ExecutionRoleArn=role,
+)
+
+print("SageMaker Model Created")
+
+
+# 12 Create Endpoint Configuration  # This defines how the model will run in production.
+
+
+sm.create_endpoint_config(
+    EndpointConfigName="attrition-endpoint-config",
+    ProductionVariants=[
+        {
+            "VariantName": "AllTraffic",
+            "ModelName": "employee-attrition-model",
+            "InstanceType": "ml.m5.large",          # EC2 machine that hosts your model API.
+            "InitialInstanceCount": 1,
+        }
+    ],
+)
+
+print("Endpoint Config Created")
+
+
+# 13 Deploy Endpoint
+
+
+sm.create_endpoint(
+    EndpointName="employee-attrition-endpoint",
+    EndpointConfigName="attrition-endpoint-config",
+)
+
+print("SageMaker Endpoint Deployment Started")
+
+
+This step launches the real API endpoint(employee-attrition-endpoint) in Amazon SageMaker.
+
+SageMaker now:
+
+1.Starts a compute instance
+2.Loads the container
+3. Downloads the model from S3
+4. Starts a REST API
+
+===========================
+
+#14 How Predictions Are Called
+
+runtime = boto3.client("sagemaker-runtime")
+
+response = runtime.invoke_endpoint(
+    EndpointName="employee-attrition-endpoint",
+    ContentType="application/json",
+    Body='{"Age":35,"MonthlyIncome":6000}'
+)
+
+print(response["Body"].read())
